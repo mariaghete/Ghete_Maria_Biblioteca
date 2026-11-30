@@ -1,0 +1,9 @@
+@model Book
+
+<tr>
+    <td>
+        <a asp-controller="Catalog" asp-action="Details" asp-route-id="@Model.ID">@Model.Title</a>
+    </td>
+    <td>@Model.Author</td>
+    <td>@Model.Price.ToString("0.00") lei</td>
+</tr>

@@ -14,8 +14,12 @@ public class CatalogController : Controller
         new() { ID = 5, Title = "Maitreyi", Author = "Mircea Eliade", Price = 35.00m },
     ];
 
-    public IActionResult Index() => View(_books);
-
+    public IActionResult Index()
+    {
+        ViewData["CatalogTitle"] = "Catalogul Bibliotecii";
+        return View(_books);
+    }
+    
     [HttpGet("carti/{id:int}")]
     public IActionResult Details(int id)
     {
@@ -24,7 +28,12 @@ public class CatalogController : Controller
         return View(book);
     }
 
-    [HttpGet("carti/autor/{name}")]
-    public IActionResult ByAuthor(string name) =>
-        View("Index", _books.Where(b => b.Author.Contains(name, StringComparison.OrdinalIgnoreCase)));
+   [HttpGet("carti/autor/{name}")]
+    public IActionResult ByAuthor(string name)
+    {
+        ViewData["CatalogTitle"] = $"Cărți de {name}";
+        var filtered = _books.Where(b => b.Author.Contains(name, StringComparison.OrdinalIgnoreCase));
+        return View("Index", filtered);
+    }
+
 }

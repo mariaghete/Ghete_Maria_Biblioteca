@@ -1,8 +1,12 @@
+using Biblioteca.Data;
+using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();
-
+builder.Services.AddDbContext<LibraryContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("LibraryContext")
+        ?? throw new InvalidOperationException("Connection string 'LibraryContext' not found.")));
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -24,7 +28,7 @@ app.MapControllerRoute(
     name: "start",
     pattern: "start",
     defaults: new { controller = "Home", action = "Index" });
-    
+
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}")
