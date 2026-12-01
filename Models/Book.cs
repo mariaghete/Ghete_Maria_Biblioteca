@@ -7,7 +7,7 @@ public class Book
     public int ID { get; set; }
     public string Title { get; set; } = "";
     public int Year { get; set; }
-    [Precision(10, 2)] 
+    [Precision(10, 2)]
     public decimal Price { get; set; }
     public string? Description { get; set; }
 
@@ -18,4 +18,6 @@ public class Book
 
     public ICollection<Order> Orders { get; set; } = [];
     public ICollection<Publisher> Publishers { get; set; } = [];
+    
+    public bool IsFeatured { get; set; }
 }

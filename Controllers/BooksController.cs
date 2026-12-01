@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
@@ -7,36 +8,39 @@ using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using Biblioteca.Data;
 using Biblioteca.Models;
-using System.Diagnostics;
 
 namespace Biblioteca.Controllers
 {
     public class BooksController : Controller
     {
-       
-private readonly LibraryContext _context;
-private readonly ILogger<BooksController> _logger;
+        private readonly LibraryContext _context;
+        private readonly ILogger<BooksController> _logger;
 
-public BooksController(LibraryContext context, ILogger<BooksController> logger)
-{
-    _context = context;
-    _logger = logger;
-}
+        public BooksController(LibraryContext context, ILogger<BooksController> logger)
+        {
+            _context = context;
+            _logger = logger;
+        }
+
         // GET: Books
-       public async Task<IActionResult> Index()
-{
-    var sw = Stopwatch.StartNew();
+        public async Task<IActionResult> Index()
+        {
+            var sw = Stopwatch.StartNew();
 
-    var rows = await _context.Book
-        .Select(b => new BookRow(
-            b.Title,
-            b.Author!.FirstName + " " + b.Author.LastName,
-            b.Orders.Count))
-        .ToListAsync();
+            var books = await _context.Book
+                .Include(b => b.Author)
+                .Include(b => b.Orders)
+                .ToListAsync();
 
-    _logger.LogInformation("Index: {Ms} ms", sw.ElapsedMilliseconds);
-    return View(rows);
-}
+            var rows = books.Select(b => new BookRow(
+                b.Title,
+                b.Author?.LastName ?? "(gol)",
+                b.Orders.Count)).ToList();
+
+            _logger.LogInformation("Index: {Ms} ms", sw.ElapsedMilliseconds);
+            return View(rows);
+        }
+
         // GET: Books/Details/5
         public async Task<IActionResult> Details(int? id)
         {
@@ -66,8 +70,6 @@ public BooksController(LibraryContext context, ILogger<BooksController> logger)
         }
 
         // POST: Books/Create
-        // To protect from overposting attacks, enable the specific properties you want to bind to.
-        // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create([Bind("ID,Title,Year,Price,Description,AuthorID,GenreID")] Book book)
@@ -101,36 +103,15 @@ public BooksController(LibraryContext context, ILogger<BooksController> logger)
             return View(book);
         }
 
-        // POST: Books/Edit/5
-        // To protect from overposting attacks, enable the specific properties you want to bind to.
-        // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Edit(int id, [Bind("ID,Title,Year,Price,Description,AuthorID,GenreID")] Book book)
+        // APĂRAREA 3: [Bind] pe parametru
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> Edit(int id, [Bind("ID,Title,Price,AuthorID,GenreID")] Book book)
         {
-            if (id != book.ID)
-            {
-                return NotFound();
-            }
-
+            if (id != book.ID) return NotFound();
             if (ModelState.IsValid)
             {
-                try
-                {
-                    _context.Update(book);
-                    await _context.SaveChangesAsync();
-                }
-                catch (DbUpdateConcurrencyException)
-                {
-                    if (!BookExists(book.ID))
-                    {
-                        return NotFound();
-                    }
-                    else
-                    {
-                        throw;
-                    }
-                }
+                _context.Update(book);
+                await _context.SaveChangesAsync();
                 return RedirectToAction(nameof(Index));
             }
             ViewData["AuthorID"] = new SelectList(_context.Author, "ID", "ID", book.AuthorID);
