@@ -114,8 +114,9 @@ namespace Biblioteca.Controllers
                 await _context.SaveChangesAsync();
                 return RedirectToAction(nameof(Index));
             }
-            ViewData["AuthorID"] = new SelectList(_context.Author, "ID", "ID", book.AuthorID);
-            ViewData["GenreID"] = new SelectList(_context.Genre, "ID", "ID", book.GenreID);
+           ViewData["AuthorID"] = new SelectList(_context.Author.OrderBy(a => a.LastName), "ID", "FullName");
+ViewData["GenreID"]  = new SelectList(_context.Genre.OrderBy(g => g.Name), "ID", "Name");
+          
             return View(book);
         }
 
