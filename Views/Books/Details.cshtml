@@ -48,6 +48,32 @@
         </dd>
     </dl>
 </div>
+<h4 class="mt-4">Comenzi (@Model.Orders.Count)</h4>
+
+@if (Model.Orders != null && Model.Orders.Any())
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Cititor</th>
+                <th>Data comenzii</th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var order in Model.Orders.OrderByDescending(o => o.OrderDate))
+        {
+            <tr>
+                <td>@(order.Customer != null ? order.Customer.Name : "(necunoscut)")</td>
+                <td>@order.OrderDate.ToString("dd.MM.yyyy")</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+else
+{
+    <p>Nu există comenzi înregistrate pentru această carte.</p>
+}
 <div>
     <a asp-action="Edit" asp-route-id="@Model?.ID">Edit</a> |
     <a asp-action="Index">Back to List</a>

@@ -61,24 +61,29 @@ namespace Biblioteca.Controllers
 }
 
         // GET: Books/Details/5
-        public async Task<IActionResult> Details(int? id)
-        {
-            if (id == null)
-            {
-                return NotFound();
-            }
+       // GET: Books/Details/5
+public async Task<IActionResult> Details(int? id)
+{
+    if (id == null)
+    {
+        return NotFound();
+    }
 
-            var book = await _context.Book
-                .Include(b => b.Author)
-                .Include(b => b.Genre)
-                .FirstOrDefaultAsync(m => m.ID == id);
-            if (book == null)
-            {
-                return NotFound();
-            }
+    var book = await _context.Book
+        .Include(b => b.Author)
+        .Include(b => b.Genre)
+        .Include(b => b.Orders)
+            .ThenInclude(o => o.Customer)
+        .AsNoTracking()
+        .FirstOrDefaultAsync(m => m.ID == id);
 
-            return View(book);
-        }
+    if (book == null)
+    {
+        return NotFound();
+    }
+
+    return View(book);
+}
 
         // GET: Books/Create
         public IActionResult Create()
