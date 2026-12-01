@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using Biblioteca.Data;
 using Biblioteca.Models;
@@ -22,6 +23,8 @@ namespace Biblioteca.Controllers
             string? sortOrder,
             string? currentFilter,
             string? searchString,
+            string? currentPublisherFilter,
+            string? publisherFilter,
             int? pageNumber)
         {
             ViewData["CurrentSort"] = sortOrder;
@@ -29,20 +32,31 @@ namespace Biblioteca.Controllers
             ViewData["AuthorSortParm"] = sortOrder == "author" ? "author_desc" : "author";
             ViewData["PriceSortParm"] = sortOrder == "price" ? "price_desc" : "price";
 
-            if (searchString != null)
+            if (searchString != null || publisherFilter != null)
             {
                 pageNumber = 1;
             }
             else
             {
                 searchString = currentFilter;
+                publisherFilter = currentPublisherFilter;
             }
 
             ViewData["CurrentFilter"] = searchString;
+            ViewData["CurrentPublisherFilter"] = publisherFilter;
+
+            var publishers = await _context.Publisher
+                .OrderBy(p => p.Name)
+                .Select(p => p.Name)
+                .Distinct()
+                .ToListAsync();
+
+            ViewData["Publishers"] = new SelectList(publishers, publisherFilter);
 
             var books = _context.Book
                 .Include(b => b.Author)
                 .Include(b => b.Genre)
+                .Include(b => b.Publishers)
                 .Include(b => b.Orders)
                 .AsNoTracking()
                 .AsQueryable();
@@ -50,6 +64,11 @@ namespace Biblioteca.Controllers
             if (!string.IsNullOrEmpty(searchString))
             {
                 books = books.Where(b => b.Title.Contains(searchString));
+            }
+
+            if (!string.IsNullOrEmpty(publisherFilter))
+            {
+                books = books.Where(b => b.Publishers.Any(p => p.Name == publisherFilter));
             }
 
             books = sortOrder switch
@@ -86,6 +105,7 @@ namespace Biblioteca.Controllers
             var book = await _context.Book
                 .Include(b => b.Author)
                 .Include(b => b.Genre)
+                .Include(b => b.Publishers)
                 .Include(b => b.Orders)
                     .ThenInclude(o => o.Customer)
                 .AsNoTracking()
@@ -102,13 +122,14 @@ namespace Biblioteca.Controllers
         // GET: Books/Create
         public IActionResult Create()
         {
+            PopulateDropdowns();
             return View();
         }
 
         // POST: Books/Create
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create([Bind("ID,Title,Price,AuthorID,GenreID,Publisher")] Book book)
+        public async Task<IActionResult> Create([Bind("ID,Title,Year,Price,Description,AuthorID,GenreID,IsFeatured")] Book book)
         {
             if (ModelState.IsValid)
             {
@@ -116,6 +137,7 @@ namespace Biblioteca.Controllers
                 await _context.SaveChangesAsync();
                 return RedirectToAction(nameof(Index));
             }
+            PopulateDropdowns(book.AuthorID, book.GenreID);
             return View(book);
         }
 
@@ -132,13 +154,14 @@ namespace Biblioteca.Controllers
             {
                 return NotFound();
             }
+            PopulateDropdowns(book.AuthorID, book.GenreID);
             return View(book);
         }
 
         // POST: Books/Edit/5
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Edit(int id, [Bind("ID,Title,Price,AuthorID,GenreID,Publisher")] Book book)
+        public async Task<IActionResult> Edit(int id, [Bind("ID,Title,Year,Price,Description,AuthorID,GenreID,IsFeatured")] Book book)
         {
             if (id != book.ID)
             {
@@ -165,6 +188,7 @@ namespace Biblioteca.Controllers
                 }
                 return RedirectToAction(nameof(Index));
             }
+            PopulateDropdowns(book.AuthorID, book.GenreID);
             return View(book);
         }
 
@@ -203,6 +227,21 @@ namespace Biblioteca.Controllers
 
             await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
+        }
+
+        private void PopulateDropdowns(object? selectedAuthor = null, object? selectedGenre = null)
+        {
+            ViewData["AuthorID"] = new SelectList(
+                _context.Author.OrderBy(a => a.LastName).ToList(),
+                "ID",
+                "FullName",
+                selectedAuthor);
+
+            ViewData["GenreID"] = new SelectList(
+                _context.Genre.OrderBy(g => g.Name).ToList(),
+                "ID",
+                "Name",
+                selectedGenre);
         }
 
         private bool BookExists(int id)
