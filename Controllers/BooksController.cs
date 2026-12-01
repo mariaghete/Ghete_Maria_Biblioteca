@@ -7,25 +7,36 @@ using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using Biblioteca.Data;
 using Biblioteca.Models;
+using System.Diagnostics;
 
 namespace Biblioteca.Controllers
 {
     public class BooksController : Controller
     {
-        private readonly LibraryContext _context;
+       
+private readonly LibraryContext _context;
+private readonly ILogger<BooksController> _logger;
 
-        public BooksController(LibraryContext context)
-        {
-            _context = context;
-        }
-
+public BooksController(LibraryContext context, ILogger<BooksController> logger)
+{
+    _context = context;
+    _logger = logger;
+}
         // GET: Books
-        public async Task<IActionResult> Index()
-        {
-            var libraryContext = _context.Books.Include(b => b.Genre);
-            return View(await libraryContext.ToListAsync());
-        }
+       public async Task<IActionResult> Index()
+{
+    var sw = Stopwatch.StartNew();
 
+    var rows = await _context.Book
+        .Select(b => new BookRow(
+            b.Title,
+            b.Author!.FirstName + " " + b.Author.LastName,
+            b.Orders.Count))
+        .ToListAsync();
+
+    _logger.LogInformation("Index: {Ms} ms", sw.ElapsedMilliseconds);
+    return View(rows);
+}
         // GET: Books/Details/5
         public async Task<IActionResult> Details(int? id)
         {
@@ -34,7 +45,8 @@ namespace Biblioteca.Controllers
                 return NotFound();
             }
 
-            var book = await _context.Books
+            var book = await _context.Book
+                .Include(b => b.Author)
                 .Include(b => b.Genre)
                 .FirstOrDefaultAsync(m => m.ID == id);
             if (book == null)
@@ -48,7 +60,8 @@ namespace Biblioteca.Controllers
         // GET: Books/Create
         public IActionResult Create()
         {
-            ViewData["GenreID"] = new SelectList(_context.Genres, "ID", "ID");
+            ViewData["AuthorID"] = new SelectList(_context.Author, "ID", "ID");
+            ViewData["GenreID"] = new SelectList(_context.Genre, "ID", "ID");
             return View();
         }
 
@@ -57,7 +70,7 @@ namespace Biblioteca.Controllers
         // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create([Bind("ID,Title,Author,Price,GenreID")] Book book)
+        public async Task<IActionResult> Create([Bind("ID,Title,Year,Price,Description,AuthorID,GenreID")] Book book)
         {
             if (ModelState.IsValid)
             {
@@ -65,7 +78,8 @@ namespace Biblioteca.Controllers
                 await _context.SaveChangesAsync();
                 return RedirectToAction(nameof(Index));
             }
-            ViewData["GenreID"] = new SelectList(_context.Genres, "ID", "ID", book.GenreID);
+            ViewData["AuthorID"] = new SelectList(_context.Author, "ID", "ID", book.AuthorID);
+            ViewData["GenreID"] = new SelectList(_context.Genre, "ID", "ID", book.GenreID);
             return View(book);
         }
 
@@ -77,12 +91,13 @@ namespace Biblioteca.Controllers
                 return NotFound();
             }
 
-            var book = await _context.Books.FindAsync(id);
+            var book = await _context.Book.FindAsync(id);
             if (book == null)
             {
                 return NotFound();
             }
-            ViewData["GenreID"] = new SelectList(_context.Genres, "ID", "ID", book.GenreID);
+            ViewData["AuthorID"] = new SelectList(_context.Author, "ID", "ID", book.AuthorID);
+            ViewData["GenreID"] = new SelectList(_context.Genre, "ID", "ID", book.GenreID);
             return View(book);
         }
 
@@ -91,7 +106,7 @@ namespace Biblioteca.Controllers
         // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Edit(int id, [Bind("ID,Title,Author,Price,GenreID")] Book book)
+        public async Task<IActionResult> Edit(int id, [Bind("ID,Title,Year,Price,Description,AuthorID,GenreID")] Book book)
         {
             if (id != book.ID)
             {
@@ -118,7 +133,8 @@ namespace Biblioteca.Controllers
                 }
                 return RedirectToAction(nameof(Index));
             }
-            ViewData["GenreID"] = new SelectList(_context.Genres, "ID", "ID", book.GenreID);
+            ViewData["AuthorID"] = new SelectList(_context.Author, "ID", "ID", book.AuthorID);
+            ViewData["GenreID"] = new SelectList(_context.Genre, "ID", "ID", book.GenreID);
             return View(book);
         }
 
@@ -130,7 +146,8 @@ namespace Biblioteca.Controllers
                 return NotFound();
             }
 
-            var book = await _context.Books
+            var book = await _context.Book
+                .Include(b => b.Author)
                 .Include(b => b.Genre)
                 .FirstOrDefaultAsync(m => m.ID == id);
             if (book == null)
@@ -146,10 +163,10 @@ namespace Biblioteca.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
-            var book = await _context.Books.FindAsync(id);
+            var book = await _context.Book.FindAsync(id);
             if (book != null)
             {
-                _context.Books.Remove(book);
+                _context.Book.Remove(book);
             }
 
             await _context.SaveChangesAsync();
@@ -158,7 +175,7 @@ namespace Biblioteca.Controllers
 
         private bool BookExists(int id)
         {
-            return _context.Books.Any(e => e.ID == id);
+            return _context.Book.Any(e => e.ID == id);
         }
     }
 }

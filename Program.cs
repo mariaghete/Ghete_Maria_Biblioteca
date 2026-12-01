@@ -7,8 +7,14 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddDbContext<LibraryContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("LibraryContext")
         ?? throw new InvalidOperationException("Connection string 'LibraryContext' not found.")));
-var app = builder.Build();
 
+var app = builder.Build();
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<LibraryContext>();
+    db.Database.Migrate();
+    LibrarySeed.Seed(db);
+}
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {

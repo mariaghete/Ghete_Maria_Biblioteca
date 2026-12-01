@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace Biblioteca.Models;
 
 public class Genre
