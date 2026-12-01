@@ -26,23 +26,40 @@ namespace Biblioteca.Controllers
         }
 
         // GET: Authors/Details/5
-        public async Task<IActionResult> Details(int? id)
-        {
-            if (id == null)
-            {
-                return NotFound();
-            }
+        // GET: Authors/Details/5
+public async Task<IActionResult> Details(int? id)
+{
+    if (id == null)
+    {
+        return NotFound();
+    }
 
-            var author = await _context.Author
-                .FirstOrDefaultAsync(m => m.ID == id);
-            if (author == null)
-            {
-                return NotFound();
-            }
+    var author = await _context.Author
+        .Include(a => a.Books)
+            .ThenInclude(b => b.Genre)
+        .Include(a => a.Books)
+            .ThenInclude(b => b.Orders)
+        .AsNoTracking()
+        .FirstOrDefaultAsync(m => m.ID == id);
 
-            return View(author);
-        }
+    if (author == null)
+    {
+        return NotFound();
+    }
 
+    // Calculat în SQL prin interogare directă pe Book
+    ViewBag.TotalOrders = await _context.Book
+        .Where(b => b.AuthorID == author.ID)
+        .SelectMany(b => b.Orders)
+        .CountAsync();
+
+    // [V4] Prețul mediu al cărților autorului, calculat în SQL
+    ViewBag.AvgPrice = await _context.Book
+        .Where(b => b.AuthorID == author.ID)
+        .AverageAsync(b => (decimal?)b.Price);
+
+    return View(author);
+}
         // GET: Authors/Create
         public IActionResult Create()
         {

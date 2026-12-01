@@ -1,10 +1,7 @@
 using System;
-using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using Biblioteca.Data;
 using Biblioteca.Models;
@@ -14,89 +11,104 @@ namespace Biblioteca.Controllers
     public class BooksController : Controller
     {
         private readonly LibraryContext _context;
-        private readonly ILogger<BooksController> _logger;
 
-        public BooksController(LibraryContext context, ILogger<BooksController> logger)
+        public BooksController(LibraryContext context)
         {
             _context = context;
-            _logger = logger;
         }
 
         // GET: Books
-       public async Task<IActionResult> Index(string? sortOrder, string? currentFilter,
-                                       string? searchString, int? pageNumber)
-{
-    ViewData["CurrentSort"] = sortOrder;
-    ViewData["TitleSortParm"] = sortOrder == "title" ? "title_desc" : "title";
-    ViewData["PriceSortParm"] = sortOrder == "price" ? "price_desc" : "price";
+        public async Task<IActionResult> Index(
+            string? sortOrder,
+            string? currentFilter,
+            string? searchString,
+            int? pageNumber)
+        {
+            ViewData["CurrentSort"] = sortOrder;
+            ViewData["TitleSortParm"] = sortOrder == "title" ? "title_desc" : "title";
+            ViewData["AuthorSortParm"] = sortOrder == "author" ? "author_desc" : "author";
+            ViewData["PriceSortParm"] = sortOrder == "price" ? "price_desc" : "price";
 
-    if (searchString != null) pageNumber = 1;
-    else searchString = currentFilter;
-    ViewData["CurrentFilter"] = searchString;
+            if (searchString != null)
+            {
+                pageNumber = 1;
+            }
+            else
+            {
+                searchString = currentFilter;
+            }
 
-    var books = _context.Book.AsQueryable();
+            ViewData["CurrentFilter"] = searchString;
 
-    if (!string.IsNullOrEmpty(searchString))
-        books = books.Where(b => b.Title.Contains(searchString));
+            var books = _context.Book
+                .Include(b => b.Author)
+                .Include(b => b.Genre)
+                .Include(b => b.Orders)
+                .AsNoTracking()
+                .AsQueryable();
 
-    books = sortOrder switch
-    {
-        "title"      => books.OrderBy(b => b.Title),
-        "title_desc" => books.OrderByDescending(b => b.Title),
-        "price"      => books.OrderBy(b => b.Price),
-        "price_desc" => books.OrderByDescending(b => b.Price),
-        _            => books.OrderByDescending(b => b.Price)
-    };
+            if (!string.IsNullOrEmpty(searchString))
+            {
+                books = books.Where(b => b.Title.Contains(searchString));
+            }
 
-    var rows = books.Select(b => new BookListItem(
-        b.ID,
-        b.Title,
-        b.Author != null ? b.Author.FirstName + " " + b.Author.LastName : "",
-        b.Genre != null ? b.Genre.Name : "",
-        b.Price,
-        b.Orders.Count));
+            books = sortOrder switch
+            {
+                "title"       => books.OrderBy(b => b.Title),
+                "title_desc"  => books.OrderByDescending(b => b.Title),
+                "author"      => books.OrderBy(b => b.Author != null ? b.Author.LastName : ""),
+                "author_desc" => books.OrderByDescending(b => b.Author != null ? b.Author.LastName : ""),
+                "price"       => books.OrderBy(b => b.Price),
+                "price_desc"  => books.OrderByDescending(b => b.Price),
+                _             => books.OrderByDescending(b => b.Price)
+            };
 
-    const int pageSize = 6;
-    return View(await PaginatedList<BookListItem>.CreateAsync(rows, pageNumber ?? 1, pageSize));
-}
+            var rows = books.Select(b => new BookListItem(
+                b.ID,
+                b.Title,
+                b.Author != null ? b.Author.FirstName + " " + b.Author.LastName : "",
+                b.Genre != null ? b.Genre.Name : "",
+                b.Price,
+                b.Orders.Count));
+
+            const int pageSize = 6;
+            return View(await PaginatedList<BookListItem>.CreateAsync(rows, pageNumber ?? 1, pageSize));
+        }
 
         // GET: Books/Details/5
-       // GET: Books/Details/5
-public async Task<IActionResult> Details(int? id)
-{
-    if (id == null)
-    {
-        return NotFound();
-    }
+        public async Task<IActionResult> Details(int? id)
+        {
+            if (id == null)
+            {
+                return NotFound();
+            }
 
-    var book = await _context.Book
-        .Include(b => b.Author)
-        .Include(b => b.Genre)
-        .Include(b => b.Orders)
-            .ThenInclude(o => o.Customer)
-        .AsNoTracking()
-        .FirstOrDefaultAsync(m => m.ID == id);
+            var book = await _context.Book
+                .Include(b => b.Author)
+                .Include(b => b.Genre)
+                .Include(b => b.Orders)
+                    .ThenInclude(o => o.Customer)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(m => m.ID == id);
 
-    if (book == null)
-    {
-        return NotFound();
-    }
+            if (book == null)
+            {
+                return NotFound();
+            }
 
-    return View(book);
-}
+            return View(book);
+        }
 
         // GET: Books/Create
         public IActionResult Create()
         {
-            ViewData["AuthorID"] = new SelectList(_context.Author, "ID", "ID");
-            ViewData["GenreID"] = new SelectList(_context.Genre, "ID", "ID");
             return View();
         }
 
         // POST: Books/Create
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create([Bind("ID,Title,Year,Price,Description,AuthorID,GenreID")] Book book)
+        public async Task<IActionResult> Create([Bind("ID,Title,Price,AuthorID,GenreID,Publisher")] Book book)
         {
             if (ModelState.IsValid)
             {
@@ -104,8 +116,6 @@ public async Task<IActionResult> Details(int? id)
                 await _context.SaveChangesAsync();
                 return RedirectToAction(nameof(Index));
             }
-            ViewData["AuthorID"] = new SelectList(_context.Author, "ID", "ID", book.AuthorID);
-            ViewData["GenreID"] = new SelectList(_context.Genre, "ID", "ID", book.GenreID);
             return View(book);
         }
 
@@ -122,25 +132,39 @@ public async Task<IActionResult> Details(int? id)
             {
                 return NotFound();
             }
-            ViewData["AuthorID"] = new SelectList(_context.Author, "ID", "ID", book.AuthorID);
-            ViewData["GenreID"] = new SelectList(_context.Genre, "ID", "ID", book.GenreID);
             return View(book);
         }
 
-        // APĂRAREA 3: [Bind] pe parametru
-        [HttpPost, ValidateAntiForgeryToken]
-        public async Task<IActionResult> Edit(int id, [Bind("ID,Title,Price,AuthorID,GenreID")] Book book)
+        // POST: Books/Edit/5
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Edit(int id, [Bind("ID,Title,Price,AuthorID,GenreID,Publisher")] Book book)
         {
-            if (id != book.ID) return NotFound();
+            if (id != book.ID)
+            {
+                return NotFound();
+            }
+
             if (ModelState.IsValid)
             {
-                _context.Update(book);
-                await _context.SaveChangesAsync();
+                try
+                {
+                    _context.Update(book);
+                    await _context.SaveChangesAsync();
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    if (!BookExists(book.ID))
+                    {
+                        return NotFound();
+                    }
+                    else
+                    {
+                        throw;
+                    }
+                }
                 return RedirectToAction(nameof(Index));
             }
-           ViewData["AuthorID"] = new SelectList(_context.Author.OrderBy(a => a.LastName), "ID", "FullName");
-ViewData["GenreID"]  = new SelectList(_context.Genre.OrderBy(g => g.Name), "ID", "Name");
-          
             return View(book);
         }
 
@@ -155,7 +179,9 @@ ViewData["GenreID"]  = new SelectList(_context.Genre.OrderBy(g => g.Name), "ID",
             var book = await _context.Book
                 .Include(b => b.Author)
                 .Include(b => b.Genre)
+                .AsNoTracking()
                 .FirstOrDefaultAsync(m => m.ID == id);
+
             if (book == null)
             {
                 return NotFound();

@@ -41,7 +41,12 @@
     }
     </tbody>
 </table>
-
+<th>
+    <a asp-action="Index"
+       asp-route-sortOrder="@ViewData["AuthorSortParm"]"
+       asp-route-currentFilter="@ViewData["CurrentFilter"]"
+       asp-route-currentPublisherFilter="@ViewData["CurrentPublisherFilter"]">Autor</a>
+</th>
 @{
     var prevDisabled = Model.HasPreviousPage ? "" : "disabled";
     var nextDisabled = Model.HasNextPage ? "" : "disabled";
