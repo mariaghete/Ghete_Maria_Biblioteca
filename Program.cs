@@ -4,6 +4,9 @@ using Biblioteca.Api;
 using Scalar.AspNetCore;
 using Microsoft.Extensions.AI;
 using OllamaSharp;
+using Microsoft.Extensions.ML;
+using Biblioteca.Models;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -16,8 +19,16 @@ builder.Services.AddValidation();
 builder.Services.AddOpenApi();
 IChatClient chat = new OllamaApiClient(new Uri("http://localhost:11434"), "llama3.2");
 builder.Services.AddChatClient(chat);
+
+builder.Services
+    .AddPredictionEnginePool<BookRating, BookRatingPrediction>()
+    .FromFile(modelName: "BookRecommender",
+              filePath: Path.Combine(AppContext.BaseDirectory, "MLModels", "BookRecommender.zip"),
+              watchForChanges: true);
+
 var app = builder.Build();
-app.MapLibraryApi(); 
+
+app.MapLibraryApi();
 app.MapPost("/api/v2/books/{id:int}/pitch", async (int id, LibraryContext db, IChatClient ai) =>
 {
     var b = await db.Book.Include(x => x.Author).Include(x => x.Genre)
@@ -36,12 +47,14 @@ app.MapPost("/api/v2/books/{id:int}/pitch", async (int id, LibraryContext db, IC
 
 app.MapGet("/api/v2/ask", async (string q, IChatClient ai) =>
     (await ai.GetResponseAsync(q)).Text);
+
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<LibraryContext>();
     db.Database.Migrate();
     LibrarySeed.Seed(db);
 }
+
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
@@ -54,7 +67,6 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();               // /openapi/v1.json
     app.MapScalarApiReference();    // /scalar
 }
-
 
 app.UseHttpsRedirection();
 app.UseRouting();
@@ -72,6 +84,5 @@ app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}")
     .WithStaticAssets();
-
 
 app.Run();
