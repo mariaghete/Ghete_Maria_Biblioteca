@@ -32,15 +32,21 @@
                 <input asp-for="Description" class="form-control" />
                 <span asp-validation-for="Description" class="text-danger"></span>
             </div>
+            <div class="mb-2 mt-2">
+                <button type="button" id="btnSuggestGenre" class="btn btn-outline-secondary btn-sm">
+                    Sugerează genul din descriere
+                </button>
+                <span id="genreSuggestionMsg" class="ms-2 text-muted small"></span>
+            </div>
             <div class="form-group">
                 <label asp-for="AuthorID" class="control-label"></label>
-                <select asp-for="AuthorID" class ="form-control" asp-items="ViewBag.AuthorID"></select>
+                <select asp-for="AuthorID" class="form-control" asp-items="ViewBag.AuthorID"></select>
             </div>
             <div class="form-group">
                 <label asp-for="GenreID" class="control-label"></label>
-                <select asp-for="GenreID" class ="form-control" asp-items="ViewBag.GenreID"></select>
+                <select asp-for="GenreID" class="form-control" asp-items="ViewBag.GenreID"></select>
             </div>
-            <div class="form-group">
+            <div class="form-group mt-3">
                 <input type="submit" value="Create" class="btn btn-primary" />
             </div>
         </form>
@@ -51,3 +57,39 @@
     <a asp-action="Index">Back to List</a>
 </div>
 
+@section Scripts {
+    @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
+    <script>
+    document.getElementById("btnSuggestGenre")?.addEventListener("click", async () => {
+        const title = document.getElementById("Title")?.value?.trim() || "";
+        const description = document.getElementById("Description")?.value?.trim();
+        const msg = document.getElementById("genreSuggestionMsg");
+        if (!description) {
+            msg.textContent = "Introdu mai întâi o descriere.";
+            return;
+        }
+
+        const url = `/api/v2/books/suggest-genre?title=${encodeURIComponent(title)}&description=${encodeURIComponent(description)}`;
+        const res = await fetch(url);
+        if (!res.ok) {
+            const err = await res.json().catch(() => null);
+            msg.textContent = err?.detail || err?.message || `Eroare HTTP ${res.status}`;
+            return;
+        }
+
+        const data = await res.json();
+        const pct = Math.round((data.confidence || 0) * 100);
+        msg.textContent = `Gen sugerat: ${data.suggestedGenre} (${pct}%)`;
+
+        const genreSelect = document.getElementById("GenreID");
+        if (genreSelect && genreSelect.options) {
+            for (const opt of genreSelect.options) {
+                if (opt.text.trim().toLowerCase() === (data.suggestedGenre || "").trim().toLowerCase()) {
+                    genreSelect.value = opt.value;
+                    break;
+                }
+            }
+        }
+    });
+    </script>
+}

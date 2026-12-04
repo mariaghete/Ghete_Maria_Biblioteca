@@ -9,7 +9,7 @@ IDataView data = ml.Data.LoadFromTextFile<BookText>(
     csvPath,
     hasHeader: true, separatorChar: ',', allowQuoting: true);
 
-var split = ml.Data.TrainTestSplit(data, testFraction: 0.9);          // (E4)
+var split = ml.Data.TrainTestSplit(data, testFraction: 0.2);          // (E4)
 
 var pipeline = ml.Transforms.Conversion.MapValueToKey("Label", nameof(BookText.Genre))
     .Append(ml.Transforms.Text.FeaturizeText("Features",              // (E3)
@@ -21,7 +21,7 @@ var pipeline = ml.Transforms.Conversion.MapValueToKey("Label", nameof(BookText.G
 
 var model = pipeline.Fit(split.TrainSet);
 var m = ml.MulticlassClassification.Evaluate(
-    model.Transform(split.TrainSet));                                   // (E5)
+    model.Transform(split.TestSet));                                   // (E5)
 
 Console.WriteLine($"MicroAccuracy: {m.MicroAccuracy:P1}");
 Console.WriteLine($"MacroAccuracy: {m.MacroAccuracy:P1}");

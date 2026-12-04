@@ -1,59 +1,30 @@
-using Biblioteca.Data;
 using Microsoft.EntityFrameworkCore;
-using Biblioteca.Api;
-using Scalar.AspNetCore;
-using Microsoft.Extensions.AI;
-using OllamaSharp;
 using Microsoft.Extensions.ML;
+using Biblioteca.Data;
 using Biblioteca.Models;
+using Biblioteca.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();
+
 builder.Services.AddDbContext<LibraryContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("LibraryContext")
-        ?? throw new InvalidOperationException("Connection string 'LibraryContext' not found.")));
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-builder.Services.AddValidation();
-builder.Services.AddOpenApi();
-IChatClient chat = new OllamaApiClient(new Uri("http://localhost:11434"), "llama3.2");
-builder.Services.AddChatClient(chat);
+builder.Services.AddScoped<RecommenderTrainer>();
 
-builder.Services
-    .AddPredictionEnginePool<BookRating, BookRatingPrediction>()
+builder.Services.AddPredictionEnginePool<BookRating, BookRatingPrediction>()
     .FromFile(modelName: "BookRecommender",
-              filePath: Path.Combine(AppContext.BaseDirectory, "MLModels", "BookRecommender.zip"),
+              filePath: "MLModels/BookRecommender.zip",
+              watchForChanges: true);
+
+builder.Services.AddPredictionEnginePool<BookGenreInput, BookGenrePrediction>()
+    .FromFile(modelName: "GenreClassifier",
+              filePath: "MLModels/GenreClassifier.zip",
               watchForChanges: true);
 
 var app = builder.Build();
-
-app.MapLibraryApi();
-app.MapPost("/api/v2/books/{id:int}/pitch", async (int id, LibraryContext db, IChatClient ai) =>
-{
-    var b = await db.Book.Include(x => x.Author).Include(x => x.Genre)
-                         .FirstOrDefaultAsync(x => x.ID == id);
-    if (b is null) return Results.NotFound();
-
-    List<ChatMessage> messages =
-    [
-        new(ChatRole.System, "Ești bibliotecar. Răspunde în română, în cel mult 2 propoziții."),
-        new(ChatRole.User, $"Recomandă „{b.Title}” de {b.Author?.FullName} " +
-                           $"({b.Genre?.Name}). Descriere: {b.Description}")
-    ];
-    ChatResponse r = await ai.GetResponseAsync(messages);
-    return Results.Ok(new { b.Title, Pitch = r.Text });
-});
-
-app.MapGet("/api/v2/ask", async (string q, IChatClient ai) =>
-    (await ai.GetResponseAsync(q)).Text);
-
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<LibraryContext>();
-    db.Database.Migrate();
-    LibrarySeed.Seed(db);
-}
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
@@ -62,27 +33,124 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();               // /openapi/v1.json
-    app.MapScalarApiReference();    // /scalar
-}
-
 app.UseHttpsRedirection();
+app.UseStaticFiles();
+
 app.UseRouting();
 
 app.UseAuthorization();
 
-app.MapStaticAssets();
+app.MapGet("/api/v2/readers/{id:int}/recommendations",
+    async (int id, int? top, LibraryContext db,
+           PredictionEnginePool<BookRating, BookRatingPrediction> pool) =>
+{
+    var n = Math.Clamp(top ?? 5, 1, 20);
 
-app.MapControllerRoute(
-    name: "start",
-    pattern: "start",
-    defaults: new { controller = "Home", action = "Index" });
+    var rated = await db.Rating
+        .Where(r => r.ReaderId == id)
+        .Select(r => r.BookID)
+        .ToListAsync();
+
+    var candidates = await db.Book
+        .AsNoTracking()
+        .Where(b => !rated.Contains(b.ID))
+        .Select(b => new { b.ID, b.Title })
+        .ToListAsync();
+
+    var recs = candidates
+        .Select(b => new RecommendationDto(
+            b.ID,
+            b.Title,
+            pool.Predict("BookRecommender", new BookRating { UserId = id, BookId = b.ID }).Score,
+            false))
+        .Where(r => !float.IsNaN(r.Score))
+        .OrderByDescending(r => r.Score)
+        .Take(n)
+        .ToList();
+
+    if (recs.Count == 0) // cold start: R3 (cea mai mare medie cu minimum N evaluări)
+    {
+        const int minRatings = 3;
+
+        var stats = await db.Rating
+            .AsNoTracking()
+            .GroupBy(r => r.BookID)
+            .Select(g => new
+            {
+                BookId = g.Key,
+                Count = g.Count(),
+                Avg = g.Average(x => (double)x.Stars)
+            })
+            .ToListAsync();
+
+        var booksById = candidates.ToDictionary(b => b.ID, b => b.Title);
+
+        recs = stats
+            .Where(s => booksById.ContainsKey(s.BookId) && s.Count >= minRatings)
+            .OrderByDescending(s => s.Avg)
+            .ThenByDescending(s => s.Count)
+            .Take(n)
+            .Select(s => new RecommendationDto(
+                s.BookId,
+                booksById[s.BookId],
+                (float)s.Avg,
+                true))
+            .ToList();
+
+        if (recs.Count < n)
+        {
+            var existingIds = recs.Select(r => r.BookId).ToHashSet();
+            var extra = stats
+                .Where(s => booksById.ContainsKey(s.BookId) && !existingIds.Contains(s.BookId))
+                .OrderByDescending(s => s.Count)
+                .ThenByDescending(s => s.Avg)
+                .Take(n - recs.Count)
+                .Select(s => new RecommendationDto(
+                    s.BookId,
+                    booksById[s.BookId],
+                    (float)s.Avg,
+                    true));
+
+            recs.AddRange(extra);
+        }
+    }
+
+    return TypedResults.Ok(recs);
+})
+.WithTags("Recomandări");
+
+app.MapGet("/api/v2/books/suggest-genre",
+    (string? title, string? description, PredictionEnginePool<BookGenreInput, BookGenrePrediction> pool) =>
+{
+    if (string.IsNullOrWhiteSpace(description))
+        return Results.BadRequest(new { message = "Descrierea este necesară." });
+
+    try
+    {
+        var pred = pool.Predict("GenreClassifier", new BookGenreInput
+        {
+            Title = title ?? string.Empty,
+            Description = description,
+            Genre = string.Empty
+        });
+        var confidence = pred.Score is { Length: > 0 } ? pred.Score.Max() : 0f;
+
+        return Results.Ok(new
+        {
+            description,
+            suggestedGenre = pred.PredictedGenre,
+            confidence
+        });
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(detail: ex.Message, statusCode: 500);
+    }
+})
+.WithTags("Recomandări");
 
 app.MapControllerRoute(
     name: "default",
-    pattern: "{controller=Home}/{action=Index}/{id?}")
-    .WithStaticAssets();
+    pattern: "{controller=Home}/{action=Index}/{id?}");
 
 app.Run();
