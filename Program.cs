@@ -44,6 +44,7 @@ app.MapGet("/api/v2/readers/{id:int}/recommendations",
     async (int id, int? top, LibraryContext db,
            PredictionEnginePool<BookRating, BookRatingPrediction> pool) =>
 {
+    const int minRatingsForPersonal = 20; // <-- actualizezi după ce vezi rezultatul din Biblioteca.ML.Training
     var n = Math.Clamp(top ?? 5, 1, 20);
 
     var rated = await db.Rating
@@ -57,22 +58,28 @@ app.MapGet("/api/v2/readers/{id:int}/recommendations",
         .Select(b => new { b.ID, b.Title })
         .ToListAsync();
 
-    var recs = candidates
-        .Select(b => new RecommendationDto(
-            b.ID,
-            b.Title,
-            pool.Predict("BookRecommender", new BookRating { UserId = id, BookId = b.ID }).Score,
-            false))
-        .Where(r => !float.IsNaN(r.Score))
-        .OrderByDescending(r => r.Score)
-        .Take(n)
-        .ToList();
+    var recs = new List<RecommendationDto>();
 
-    if (recs.Count == 0) // cold start: R3 (cea mai mare medie cu minimum N evaluări)
+    if (rated.Count >= minRatingsForPersonal)
     {
-        const int minRatings = 3;
+        recs = candidates
+            .Select(b => new RecommendationDto(
+                b.ID,
+                b.Title,
+                pool.Predict("BookRecommender", new BookRating { UserId = id, BookId = b.ID }).Score,
+                false,
+                $"MatrixFactorization (evaluări cititor: {rated.Count} >= {minRatingsForPersonal})"))
+            .Where(r => !float.IsNaN(r.Score))
+            .OrderByDescending(r => r.Score)
+            .Take(n)
+            .ToList();
+    }
 
-        var stats = await db.Rating
+    if (recs.Count == 0)
+    {
+        var methodLabel = $"Regula R1 - Cele mai populare (evaluări cititor: {rated.Count} < {minRatingsForPersonal})";
+
+        var popularityStats = await db.Rating
             .AsNoTracking()
             .GroupBy(r => r.BookID)
             .Select(g => new
@@ -85,34 +92,18 @@ app.MapGet("/api/v2/readers/{id:int}/recommendations",
 
         var booksById = candidates.ToDictionary(b => b.ID, b => b.Title);
 
-        recs = stats
-            .Where(s => booksById.ContainsKey(s.BookId) && s.Count >= minRatings)
-            .OrderByDescending(s => s.Avg)
-            .ThenByDescending(s => s.Count)
+        recs = popularityStats
+            .Where(s => booksById.ContainsKey(s.BookId))
+            .OrderByDescending(s => s.Count)
+            .ThenByDescending(s => s.Avg)
             .Take(n)
             .Select(s => new RecommendationDto(
                 s.BookId,
                 booksById[s.BookId],
                 (float)s.Avg,
-                true))
+                true,
+                methodLabel))
             .ToList();
-
-        if (recs.Count < n)
-        {
-            var existingIds = recs.Select(r => r.BookId).ToHashSet();
-            var extra = stats
-                .Where(s => booksById.ContainsKey(s.BookId) && !existingIds.Contains(s.BookId))
-                .OrderByDescending(s => s.Count)
-                .ThenByDescending(s => s.Avg)
-                .Take(n - recs.Count)
-                .Select(s => new RecommendationDto(
-                    s.BookId,
-                    booksById[s.BookId],
-                    (float)s.Avg,
-                    true));
-
-            recs.AddRange(extra);
-        }
     }
 
     return TypedResults.Ok(recs);
