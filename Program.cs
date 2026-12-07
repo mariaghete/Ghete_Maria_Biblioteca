@@ -23,6 +23,8 @@ builder.Services.AddPredictionEnginePool<BookGenreInput, BookGenrePrediction>()
     .FromFile(modelName: "GenreClassifier",
               filePath: "MLModels/GenreClassifier.zip",
               watchForChanges: true);
+builder.Services.AddGrpc();
+builder.Services.AddScoped<RecommendationService>();
 
 var app = builder.Build();
 
@@ -143,5 +145,5 @@ app.MapGet("/api/v2/books/suggest-genre",
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");
-
+app.MapGrpcService<RecommenderGrpcService>();
 app.Run();
