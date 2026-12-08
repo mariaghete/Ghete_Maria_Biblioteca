@@ -7,6 +7,7 @@ using Biblioteca.Services;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
+
 builder.Services.AddControllersWithViews();
 
 builder.Services.AddDbContext<LibraryContext>(options =>
@@ -25,7 +26,9 @@ builder.Services.AddPredictionEnginePool<BookGenreInput, BookGenrePrediction>()
               watchForChanges: true);
 builder.Services.AddGrpc();
 builder.Services.AddScoped<RecommendationService>();
-
+builder.Services.AddMcpServer()
+    .WithHttpTransport()
+    .WithToolsFromAssembly();
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -141,7 +144,7 @@ app.MapGet("/api/v2/books/suggest-genre",
     }
 })
 .WithTags("Recomandări");
-
+app.MapMcp("/mcp");
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");
